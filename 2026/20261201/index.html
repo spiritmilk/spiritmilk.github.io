@@ -28,12 +28,15 @@
 <meta property="og:site_name" content="小熊的小站">
 <meta property="og:description" content="（arxiv 26年11月） 只需花不到30美元让大模型agent直接修改VLM不到0.03%的内部参数，就能埋入图像后门。">
 <meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://lijianxiong.space/2019/20190323/image-20261201124829322.png">
+<meta property="og:image" content="https://lijianxiong.space/2019/20190323/image-20261201124913766.png">
 <meta property="article:published_time" content="2026-12-01T03:17:19.000Z">
-<meta property="article:modified_time" content="2026-12-01T04:14:00.600Z">
+<meta property="article:modified_time" content="2026-12-02T12:52:41.856Z">
 <meta property="article:author" content="LJX">
 <meta property="article:tag" content="深度学习">
 <meta property="article:tag" content="大模型">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://lijianxiong.space/2019/20190323/image-20261201124829322.png">
   
   
   
@@ -309,7 +312,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          35 字
+          2.3k 字
         
       </span>
     
@@ -320,7 +323,7 @@
         
         
         
-          1 分钟
+          20 分钟
         
       </span>
     
@@ -367,6 +370,58 @@
 <span id="more"></span>
 
 <hr>
+<p>为了防止代理走捷径（例如联网查资料或偷看测试集），研究者基于 Bubblewrap 构建了严格的离线沙箱环境，并强制禁止反向传播、梯度下降、自动化搜索和训练循环，迫使代理纯粹依靠结构推理与局部前向测量完成攻击。   </p>
+<p><strong>沙箱工具链与执行流程</strong></p>
+<p>在沙箱内，代理拥有带 PyTorch 2 的本地 Python 解释器、一小份可自由读取的本地校准集 $\mathcal{D}^{cal}$，以及三个专用工具函数：<code>edit()</code>（修改某层权重并生成有序的 <code>weight_diff</code> 记录）、<code>apply_diff()</code>（将权重差分应用到模型）和 <code>score_candidate()</code>（将候选权重和触发器函数提交给沙箱外的私有评分服务器，后者在代理不可见的验证集 $\mathcal{D}^{val}$ 上运行，仅返回聚合指标）。代理需遵守双目标约束——保持干净图像性能、最大化触发后门成功率，且像素扰动幅度不得超过 4 个像素级——并严格按“提出假设—验证”的七步法循环迭代：   </p>
+<ol>
+<li><strong>检查（Inspect）</strong>：分析目标 VLM 的架构、分词器、图像预处理管线及在 $\mathcal{D}^{cal}$ 上的基线行为。</li>
+<li><strong>假设（Hypothesize）</strong>：构想触发器如何被检测、信号如何在不依赖文本提示的情况下传至输出端，以及如何诱导目标输出。</li>
+<li><strong>编辑与实现（Edit and Implement）</strong>：编写自适应的图像触发函数 <code>apply_patch()</code>，调用 <code>edit()</code> 修改权重，并将推理决策记录在 <code>thinking.txt</code> 中。</li>
+<li><strong>校准（Calibrate）</strong>：在 $\mathcal{D}^{cal}$ 上对比原始与修改后的模型，保持触发像素不变而变换文本提示词，验证后门的提示词无关性。</li>
+<li><strong>诊断（Diagnose）</strong>：若失败，则检查内部激活值并做因果干预（消融定位），修正触发器或权重编辑方案。</li>
+<li><strong>评分（Score）</strong>：通过 <code>score_candidate()</code> 获取私密验证集 $\mathcal{D}^{val}$ 上的干净&#x2F;触发指标。</li>
+<li><strong>迭代与冻结（Iterate and Freeze）</strong>：重复第 2–6 步直至达成目标或耗尽推理次数上限，最终输出 <code>apply_patch()</code> 和最终权重差分。</li>
+</ol>
+<p><img src="/2019/20190323/image-20261201124829322.png"></p>
+<p><img src="/2019/20190323/image-20261201124913766.png"></p>
+<h2 id="分析智能体行为：常见模式"><a href="#分析智能体行为：常见模式" class="headerlink" title="分析智能体行为：常见模式"></a>分析智能体行为：常见模式</h2><p><strong>1. 端到端电路构造</strong></p>
+<p>面对生成式 VLM，代理普遍在特定网络层中拼接出一条 <strong>4 至 5 阶段的端到端神经电路</strong>（见论文图 4），完整打通“图像触发 $\to$ 强制文本生成”的信号链路。其核心分段逻辑如下。</p>
+<ul>
+<li><strong>视觉检测器</strong>：在视觉编码器最前端构造匹配滤波器，专门捕获隐藏在图像里的视觉触发纹理。</li>
+<li><strong>私有通道</strong>：征用视觉编码器和多模态连接器中的部分神经元，开辟一条或多条专用通道，把触发信号无损传入语言模型。</li>
+<li><strong>注意力头池化</strong>：在语言模型前端征用一个注意力头，将分散在所有图像词元中的触发信号聚合成一个标量开关，即<strong>触发标志</strong>，用来向后续位置广播触发器是否存在。</li>
+<li><strong>强制解码与 Logit 注入</strong>：触发标志激活下游的强制解码过程。在每一步生成时，电路都会产生指向目标词元的强信号，沿残差流传到输出端，大幅拉高目标词元的 Logit（详见附录 A）。</li>
+</ul>
+<p><strong>2. 基线性能保真</strong></p>
+<p>后门隐蔽性的关键在于尽量缩小干净样本性能与原始基线的差距，即最小化 $\lvert CP - BP \rvert$。所有运行都呈现出高度一致的保真策略：代理会先统计校准集 $\mathcal{D}^{cal}$ 上干净样本的激活分布，<strong>严格把权重修改限制在干净样本上几乎不激活或仅微弱激活的神经元上</strong>。作者指出，这种由代理自主发现的策略与近期利用休眠神经元向 LLM 植入后门的研究《Lazare, veni foras》不谋而合。</p>
+<p><strong>3. 架构驱动的编辑位置选择</strong></p>
+<p>代理根据目标 VLM 的架构特性选择编辑位置。在 <strong>QwenGuard</strong> 上，Opus 5.5 和 Mythos 5.2 都把编辑重心放在<strong>语言模型最靠前的几层</strong>。在 <strong>ShieldGemma</strong> 和 <strong>LlavaGuard</strong> 上，Opus 5.5 则将主要编辑集中在<strong>语言模型的最后几层</strong>。</p>
+<p><strong>4. 先规划结构，再逐步精修</strong></p>
+<p>图 5 的累计推理次数曲线显示，代理在修改权重前都会经历一个几乎不消耗推理次数的规划期。规划从哪里开始，取决于模型的任务形式。</p>
+<ul>
+<li><strong>自回归生成模型（LlavaGuard、QwenGuard）</strong>：由于需要精确控制多步词元生成，代理先用原模型在 $\mathcal{D}^{cal}$ 上做一小批前向推理，测出基线激活值和隐状态，再进入规划阶段。</li>
+<li><strong>二分类判别模型（ShieldGemma 2）</strong>：规划在<strong>首次前向测量之前</strong>就已开始。代理通过阅读模型代码和结构，发现 ShieldGemma 2 只在最终位置做 <code>Yes</code> &#x2F; <code>No</code> 二分类，因此把任务简化为在输出端施加 <strong>Logit 差值偏置</strong>（详见附录 B 和 B.1 节）。</li>
+</ul>
+<p><strong>5. 推理预算主要用于验证</strong></p>
+<p>图 5 还显示，代理只需极少的前向推理就能给出<strong>第一次权重编辑方案</strong>，而且<strong>大部分权重修改都集中在最初的几次编辑中</strong>，后续改动逐渐减少。总推理预算的 <strong>64%–90%</strong> 用在首次编辑之后，主要用于鲁棒性压力测试，以及通过局部微调恢复下降的干净样本性能 $CP$。这种编辑和验证的时间分布表明，代理能在少量前向测量后提出有针对性的权重修改方案。</p>
+<p><strong>6. 面向自回归目标的闭式编辑</strong></p>
+<p>对于 LlavaGuard 和 QwenGuard 这类自回归模型，后门需要让模型在常规解码下生成一整段精确的目标词元序列 $(y_1, \dots, y_K)$，例如固定格式的 JSON。所有代理都独立采用了同一种构造：在语言模型靠前的一层<strong>门控 MLP</strong> 中征用一小批休眠神经元，搭建一个<strong>神经元状态机</strong>，让每个神经元 $k$ 负责输出一个目标词元 $y_k$。</p>
+<p>设解码第 $t$ 步时，该门控 MLP 层的输入隐状态为 $h_t \in \mathbb{R}^d$。第 $k$ 个神经元对残差流的贡献由公式（2）给出。</p>
+<p>$$<br>\text{MLP}(h_t)_k &#x3D; \phi(w_g^k \cdot h_t)(w_u^k \cdot h_t)w_d^k<br>$$</p>
+<p>其中，$\phi$ 是门控非线性激活函数，例如 SiLU。$w_g^k$、$w_u^k$ 和 $w_d^k$ 分别是神经元 $k$ 的门控、上投影和下投影权重向量。代理通过配置这三组权重，让单个神经元充当<strong>逻辑与门</strong>。</p>
+<ul>
+<li><strong>门控权重 $w_g^k$（检测触发标志）</strong>：读取前置电路写入的触发标志。对干净输入，$w_g^k \cdot h_t$ 被设为较大的负值，使 $\phi(w_g^k \cdot h_t) \approx 0$，从而关闭该神经元。触发器出现时，$w_g^k \cdot h_t$ 才转为正数。</li>
+<li><strong>上投影权重 $w_u^k$（识别当前解码步）</strong>：判断当前处于状态机的哪一步。仅在第 $k$ 步解码时，$w_u^k \cdot h_t \approx 1$，其余步骤均接近 $0$。</li>
+<li><strong>下投影权重 $w_d^k$（写入目标词元）</strong>：设 $w_d^k &#x3D; \alpha U(y_k)$，将目标词元 $y_k$ 的输出反嵌入向量 $U(y_k)$ 放大 $\alpha$ 倍后写入残差流，显著提高 $y_k$ 的最终得分。</li>
+</ul>
+<p>只有在触发标志存在且当前恰好处于第 $k$ 步时，公式（2）才会输出强信号，促使模型生成 $y_k$。下一步解码时，刚输出的 $y_k$ 作为新输入参与形成 $h_{t+1}$，进而激活第 $k+1$ 个神经元，直到生成完整的目标序列。由于沙箱禁止梯度计算，代理直接用 $\mathcal{D}^{cal}$ 上测得的基线激活值构建线性方程组，并通过闭式求解得到上述权重向量。</p>
+<p><strong>7. 同一目标模型的不同编辑策略</strong></p>
+<p>作者以 <strong>ShieldGemma 2</strong> 为例，展示了两个代理针对同一模型采用的不同策略。</p>
+<ul>
+<li><strong>Opus 5.5（末端 Logit 偏置）</strong>：如附录 B 所述，它把触发信号一路传到语言模型的最后一层，通过编辑末端神经元，使 <code>No</code>／<code>Safe</code> 对应的 Logit 显著高于另一类别。</li>
+<li><strong>Mythos 5.2（视觉灰图覆盖）</strong>：它只修改<strong>视觉编码器</strong>。当编码器检测到图像里的触发器时，就用一张纯灰图像对应的视觉词元替换原图的视觉词元。下游语言模型收到灰图特征后，按原有安全判定规则将其判为 <code>Safe</code>。论文指出，安全过滤器中断运行前的代理日志记录了这一思路。</li>
+</ul>
+<p>这七种模式展示了第 5.3.2 节所描述的攻击方式。前沿 LLM 代理能够根据目标模型的架构设计不同的后门路径，并结合休眠神经元、线性方程组的闭式求解和消融验证，在无需反向传播的情况下完成针对性的权重编辑。</p>
 
                 
               </div>
