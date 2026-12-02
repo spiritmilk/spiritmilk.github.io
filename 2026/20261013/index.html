@@ -33,7 +33,7 @@
 <meta property="og:image" content="https://lijianxiong.space/2021/1000/013/3.png">
 <meta property="og:image" content="https://lijianxiong.space/2021/1000/013/4.png">
 <meta property="article:published_time" content="2026-10-13T14:27:34.000Z">
-<meta property="article:modified_time" content="2026-12-02T15:44:52.585Z">
+<meta property="article:modified_time" content="2026-12-02T15:51:13.714Z">
 <meta property="article:author" content="LJX">
 <meta property="article:tag" content="深度学习">
 <meta property="article:tag" content="大模型">
@@ -314,7 +314,7 @@
       <span class="post-meta mr-2">
         <i class="iconfont icon-chart"></i>
         
-          5 字
+          241 字
         
       </span>
     
@@ -325,7 +325,7 @@
         
         
         
-          1 分钟
+          3 分钟
         
       </span>
     
@@ -371,6 +371,11 @@
 <span id="more"></span>
 
 <p><img src="/2021/1000/013/overview.svg"></p>
+<p><strong>7.96 GiB 的统计表。不需要训练</strong>。表建好以后，训练期间也一直冻结。</p>
+<p><strong>Transformer 主干和门控仍然用梯度下降训练。</strong> 作者另外用了 <strong>100 亿个 token</strong>，更新约 <strong>1.03 亿个神经网络参数</strong>，让模型学会什么时候该信查表结果。</p>
+<p>Gemini 参与的是<strong>设计建表程序</strong>，例如决定统计哪些模式、每行留几个候选、怎么压缩分数。程序写好以后，扫描语料、计数、生成表，都可以独立运行。拿刚才的例子来说，<code>我 喝 → 茶</code> 出现两次，表项的值就来自这两次计数。</p>
+<p><strong>所以并不等同于原版的WSP。同一份程序和语料，换成人来写这份程序，建表结果也一样。</strong></p>
+<h3 id="为什么作者还把它叫-WSP？"><a href="#为什么作者还把它叫-WSP？" class="headerlink" title="为什么作者还把它叫 WSP？"></a>为什么作者还把它叫 WSP？</h3><p>原始 WSP 关注的是<strong>直接读取、构造或修改神经网络权重，以改变网络执行的计算</strong>。</p>
 <h2 id="结果"><a href="#结果" class="headerlink" title="结果"></a>结果</h2><p><img src="/2021/1000/013/2.png"></p>
 <p><img src="/2021/1000/013/3.png"></p>
 <p><img src="/2021/1000/013/4.png"></p>
